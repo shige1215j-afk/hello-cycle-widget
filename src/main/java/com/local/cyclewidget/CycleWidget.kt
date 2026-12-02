@@ -226,4 +226,516 @@ object HelloCyclingFetcher {
         if (code !in 200..299) throw HttpStatusException(code)
         val buffered = BufferedInputStream(conn.inputStream, 16 * 1024)
         val isGzip = conn.contentEncoding?.contains("gzip", ignoreCase = true) == true
-        return if (isGzip) G
+        return if (isGzip) GZIPInputStream(buffered) else buffered
+    }
+
+    private fun JsonReader.nextStringOrNull(): String? {
+        return if (peek() == JsonToken.NULL) {
+            nextNull()
+            null
+        } else {
+            nextString()
+        }
+    }
+
+    private fun JsonReader.nextIntOrDefault(defaultValue: Int): Int {
+        return when (peek()) {
+            JsonToken.NULL -> {
+                nextNull()
+                defaultValue
+            }
+            JsonToken.NUMBER, JsonToken.STRING -> {
+                nextString().toDoubleOrNull()?.toInt() ?: defaultValue
+            }
+            else -> {
+                skipValue()
+                defaultValue
+            }
+        }
+    }
+
+    private fun JsonReader.nextBooleanOrDefault(defaultValue: Boolean): Boolean {
+        return when (peek()) {
+            JsonToken.NULL -> {
+                nextNull()
+                defaultValue
+            }
+            JsonToken.BOOLEAN -> nextBoolean()
+            JsonToken.NUMBER, JsonToken.STRING -> {
+                val raw = nextString()
+                raw == "1" || raw.equals("true", ignoreCase = true)
+            }
+            else -> {
+                skipValue()
+                defaultValue
+            }
+        }
+    }
+
+    private fun findStationMetaByName(targetName: String): StationMeta? {
+        val conn = openConnection(STATION_INFO_URL)
+        try {
+            JsonReader(InputStreamReader(openDecodedStream(conn), "UTF-8")).use { reader ->
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    if (reader.nextName() == "data") {
+                        reader.beginObject()
+                        while (reader.hasNext()) {
+                            if (reader.nextName() == "stations") {
+                                reader.beginArray()
+                                while (reader.hasNext()) {
+                                    var id: String? = null
+                                    var name: String? = null
+                                    var capacity = 6
+                                    reader.beginObject()
+                                    while (reader.hasNext()) {
+                                        when (reader.nextName()) {
+                                            "station_id" -> id = reader.nextStringOrNull()
+                                            "name" -> name = readLocalizedOrString(reader)
+                                            "capacity" -> capacity = reader.nextIntOrDefault(6)
+                                            else -> reader.skipValue()
+                                        }
+                                    }
+                                    reader.endObject()
+                                    if (!id.isNullOrEmpty() && name?.contains(targetName) == true) {
+                                        return StationMeta(id, if (capacity > 0) capacity else 6)
+                                    }
+                                }
+                                reader.endArray()
+                            } else {
+                                reader.skipValue()
+                            }
+                        }
+                        reader.endObject()
+                    } else {
+                        reader.skipValue()
+                    }
+                }
+                reader.endObject()
+            }
+        } finally {
+            conn.disconnect()
+        }
+        return null
+    }
+
+    private fun findStationStatus(targetId: String): RawStationStatus? {
+        val conn = openConnection(STATION_STATUS_URL)
+        try {
+            JsonReader(InputStreamReader(openDecodedStream(conn), "UTF-8")).use { reader ->
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    if (reader.nextName() == "data") {
+                        reader.beginObject()
+                        while (reader.hasNext()) {
+                            if (reader.nextName() == "stations") {
+                                reader.beginArray()
+                                while (reader.hasNext()) {
+                                    var id: String? = null
+                                    var bikes = 0
+                                    var docks = 0
+                                    var renting = true
+                                    val typeCounts = linkedMapOf<String, Int>()
+                                    reader.beginObject()
+                                    while (reader.hasNext()) {
+                                        when (reader.nextName()) {
+                                            "station_id" -> id = reader.nextStringOrNull()
+                                            "num_bikes_available" -> bikes = reader.nextIntOrDefault(0)
+                                            "num_docks_available" -> docks = reader.nextIntOrDefault(0)
+                                            "is_renting" -> renting = reader.nextBooleanOrDefault(true)
+                                            "vehicle_types_available" -> {
+                                                if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                                                    reader.beginArray()
+                                                    while (reader.hasNext()) {
+                                                        var typeId: String? = null
+                                                        var count = 0
+                                                        reader.beginObject()
+                                                        while (reader.hasNext()) {
+                                                            when (reader.nextName()) {
+                                                                "vehicle_type_id" -> typeId = reader.nextStringOrNull()
+                                                                "count" -> count = reader.nextIntOrDefault(0)
+                                                                else -> reader.skipValue()
+                                                            }
+                                                        }
+                                                        reader.endObject()
+                                                        if (!typeId.isNullOrEmpty() && count > 0) {
+                                                            typeCounts[typeId] = (typeCounts[typeId] ?: 0) + count
+                                                        }
+                                                    }
+                                                    reader.endArray()
+                                                } else {
+                                                    reader.skipValue()
+                                                }
+                                            }
+                                            else -> reader.skipValue()
+                                        }
+                                    }
+                                    reader.endObject()
+                                    if (id == targetId) {
+                                        return RawStationStatus(bikes, docks, renting, typeCounts)
+                                    }
+                                }
+                                reader.endArray()
+                            } else {
+                                reader.skipValue()
+                            }
+                        }
+                        reader.endObject()
+                    } else {
+                        reader.skipValue()
+                    }
+                }
+                reader.endObject()
+            }
+        } finally {
+            conn.disconnect()
+        }
+        return null
+    }
+
+    private fun buildVehicleSummary(
+        context: Context,
+        counts: Map<String, Int>
+    ): String {
+        val active = counts.filterValues { it > 0 }
+        if (active.isEmpty()) return ""
+
+        var typeMap = CyclePrefs.loadVehicleTypes(context)
+        val hasUnknown = active.keys.any { !typeMap.containsKey(it) }
+        if (typeMap.isEmpty() || hasUnknown) {
+            val fetched = fetchVehicleTypes()
+            if (fetched.isNotEmpty()) {
+                typeMap = fetched
+                CyclePrefs.saveVehicleTypes(context, fetched)
+            }
+        }
+
+        return active.entries.joinToString(" / ") { (id, count) ->
+            val label = typeMap[id] ?: "車種$id"
+            "$label ${count}台"
+        }
+    }
+
+    private fun fetchVehicleTypes(): Map<String, String> {
+        val conn = openConnection(VEHICLE_TYPES_URL)
+        val result = mutableMapOf<String, String>()
+        try {
+            JsonReader(InputStreamReader(openDecodedStream(conn), "UTF-8")).use { reader ->
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    if (reader.nextName() == "data") {
+                        reader.beginObject()
+                        while (reader.hasNext()) {
+                            if (reader.nextName() == "vehicle_types") {
+                                reader.beginArray()
+                                while (reader.hasNext()) {
+                                    var id: String? = null
+                                    var name: String? = null
+                                    var formFactor: String? = null
+                                    var propulsion: String? = null
+                                    reader.beginObject()
+                                    while (reader.hasNext()) {
+                                        when (reader.nextName()) {
+                                            "vehicle_type_id" -> id = reader.nextStringOrNull()
+                                            "name" -> name = readLocalizedOrString(reader)
+                                            "form_factor" -> formFactor = reader.nextStringOrNull()
+                                            "propulsion_type" -> propulsion = reader.nextStringOrNull()
+                                            else -> reader.skipValue()
+                                        }
+                                    }
+                                    reader.endObject()
+                                    if (!id.isNullOrEmpty()) {
+                                        result[id] = formatVehicleLabel(name, formFactor, propulsion)
+                                    }
+                                }
+                                reader.endArray()
+                            } else {
+                                reader.skipValue()
+                            }
+                        }
+                        reader.endObject()
+                    } else {
+                        reader.skipValue()
+                    }
+                }
+                reader.endObject()
+            }
+        } catch (_: Exception) {
+            return emptyMap()
+        } finally {
+            conn.disconnect()
+        }
+        return result
+    }
+
+    private fun readLocalizedOrString(reader: JsonReader): String? {
+        return when (reader.peek()) {
+            JsonToken.NULL -> {
+                reader.nextNull()
+                null
+            }
+            JsonToken.STRING -> reader.nextString()
+            JsonToken.BEGIN_ARRAY -> {
+                var jaText: String? = null
+                var fallbackText: String? = null
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    var lang: String? = null
+                    var text: String? = null
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "language" -> lang = reader.nextStringOrNull()
+                            "text" -> text = reader.nextStringOrNull()
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                    if (fallbackText == null && !text.isNullOrBlank()) fallbackText = text
+                    if (lang?.startsWith("ja") == true && !text.isNullOrBlank()) jaText = text
+                }
+                reader.endArray()
+                jaText ?: fallbackText
+            }
+            else -> {
+                reader.skipValue()
+                null
+            }
+        }
+    }
+
+    private fun formatVehicleLabel(
+        name: String?,
+        formFactor: String?,
+        propulsion: String?
+    ): String {
+        val cleaned = name?.trim()
+        if (!cleaned.isNullOrEmpty()) {
+            return when {
+                cleaned.equals("electric_assist", ignoreCase = true) -> "電動アシスト"
+                cleaned.equals("bicycle", ignoreCase = true) -> "自転車"
+                cleaned.contains("電動アシスト自転車") -> cleaned.replace("電動アシスト自転車", "電動アシスト")
+                else -> cleaned
+            }
+        }
+        return when (formFactor) {
+            "bicycle" -> when (propulsion) {
+                "electric_assist" -> "電動アシスト"
+                "electric" -> "電動サイクル"
+                else -> "自転車"
+            }
+            "cargo_bicycle" -> "子乗せ/カーゴ"
+            "scooter_standing" -> "電動キックボード"
+            "scooter_seated", "moped" -> "電動スクーター"
+            else -> "自転車"
+        }
+    }
+}
+
+class CycleRefreshWorker(
+    appContext: Context,
+    workerParams: WorkerParameters
+) : CoroutineWorker(appContext, workerParams) {
+
+    override suspend fun doWork(): Result {
+        val result = try {
+            HelloCyclingFetcher.fetch(applicationContext)
+        } catch (e: Throwable) {
+            val nowStr = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
+            CycleStatus(
+                nowStr, 0, 0, 6, false, "",
+                "処理エラー: ${e.javaClass.simpleName}\n（タップで再試行）"
+            )
+        }
+
+        if (result.error == null) {
+            CyclePrefs.saveLastStatus(applicationContext, result)
+        }
+        CycleWidgetReceiver.renderResultToAll(applicationContext, result)
+        return Result.success()
+    }
+}
+
+class OpenHelloCyclingActivity : Activity() {
+    companion object {
+        // HELLO CYCLING 公式LINEミニアプリURL
+        private const val LINE_MINI_APP_URL = "https://liff.line.me/1656283056-V4m4ZGWR"
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val uri = Uri.parse(LINE_MINI_APP_URL)
+        try {
+            val lineIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage("jp.naver.line.android")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(lineIntent)
+        } catch (_: Exception) {
+            try {
+                val fallbackIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(fallbackIntent)
+            } catch (_: Exception) {
+            }
+        }
+        finish()
+    }
+}
+
+class CycleWidgetReceiver : AppWidgetProvider() {
+
+    companion object {
+        const val ACTION_REFRESH = "com.local.cyclewidget.ACTION_REFRESH"
+        private const val WORK_NAME = "cycle_widget_manual_refresh"
+
+        fun renderResultToAll(context: Context, data: CycleStatus) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, CycleWidgetReceiver::class.java)
+            )
+            for (id in ids) {
+                manager.updateAppWidget(id, buildResultViews(context, data))
+            }
+        }
+
+        private fun buildBaseViews(context: Context): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.widget_cycle)
+
+            val refreshIntent = Intent(context, CycleWidgetReceiver::class.java).apply {
+                action = ACTION_REFRESH
+            }
+            val refreshPendingIntent = PendingIntent.getBroadcast(
+                context,
+                200,
+                refreshIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.btn_refresh, refreshPendingIntent)
+            views.setOnClickPendingIntent(R.id.txt_status, refreshPendingIntent)
+
+            val openIntent = Intent(context, OpenHelloCyclingActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            val openPendingIntent = PendingIntent.getActivity(
+                context,
+                201,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.txt_station, openPendingIntent)
+            views.setOnClickPendingIntent(R.id.card_main, openPendingIntent)
+
+            return views
+        }
+
+        private fun buildInitialViews(context: Context): RemoteViews {
+            val views = buildBaseViews(context)
+            views.setTextViewText(R.id.txt_updated, "未取得")
+            views.setTextViewText(R.id.btn_refresh, "↻ 更新")
+            views.setViewVisibility(R.id.txt_status, View.VISIBLE)
+            views.setViewVisibility(R.id.cycle_container, View.GONE)
+            views.setTextViewText(R.id.txt_status, "「↻ 更新」またはここをタップして取得")
+            return views
+        }
+
+        private fun buildResultViews(context: Context, data: CycleStatus): RemoteViews {
+            val views = buildBaseViews(context)
+            views.setTextViewText(R.id.txt_updated, "${data.updatedAt} 更新")
+            views.setTextViewText(R.id.btn_refresh, "↻ 更新")
+
+            if (data.error != null) {
+                views.setViewVisibility(R.id.txt_status, View.VISIBLE)
+                views.setViewVisibility(R.id.cycle_container, View.GONE)
+                views.setTextViewText(R.id.txt_status, data.error)
+                return views
+            }
+
+            views.setViewVisibility(R.id.txt_status, View.GONE)
+            views.setViewVisibility(R.id.cycle_container, View.VISIBLE)
+
+            if (!data.isRenting) {
+                views.setTextViewText(R.id.txt_bikes_label, "ステータス")
+                views.setTextViewText(R.id.txt_bikes_count, "貸出停止中")
+                views.setViewVisibility(R.id.txt_bikes_capacity, View.GONE)
+            } else {
+                views.setTextViewText(R.id.txt_bikes_label, "貸出可能")
+                views.setTextViewText(R.id.txt_bikes_count, "${data.bikesAvailable}台")
+                views.setViewVisibility(R.id.txt_bikes_capacity, View.VISIBLE)
+                views.setTextViewText(R.id.txt_bikes_capacity, "/ ${data.capacity}台")
+            }
+
+            views.setTextViewText(R.id.txt_docks_num, "${data.docksAvailable}")
+
+            if (data.isRenting && data.vehicleSummary.isNotEmpty()) {
+                views.setViewVisibility(R.id.txt_vehicle_types, View.VISIBLE)
+                views.setTextViewText(R.id.txt_vehicle_types, data.vehicleSummary)
+            } else {
+                views.setViewVisibility(R.id.txt_vehicle_types, View.GONE)
+            }
+
+            val subNote = if (data.bikesAvailable > 0 && data.isRenting) {
+                "タップでLINEを開き電池残量・予約を確認"
+            } else {
+                "現在借りられる自転車がありません（タップでLINE起動）"
+            }
+            views.setTextViewText(R.id.txt_sub_note, subNote)
+
+            return views
+        }
+    }
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        val cached = CyclePrefs.loadLastStatus(context)
+        for (id in appWidgetIds) {
+            val views = if (cached != null) {
+                buildResultViews(context, cached)
+            } else {
+                buildInitialViews(context)
+            }
+            appWidgetManager.updateAppWidget(id, views)
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, CycleWidgetReceiver::class.java)
+            )
+            if (ids.isEmpty()) return
+
+            for (id in ids) {
+                val loadingViews = buildBaseViews(context)
+                loadingViews.setTextViewText(R.id.txt_updated, "取得中...")
+                loadingViews.setTextViewText(R.id.btn_refresh, "...")
+                manager.updateAppWidget(id, loadingViews)
+            }
+
+            val request = OneTimeWorkRequestBuilder<CycleRefreshWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                request
+            )
+        }
+    }
+}
