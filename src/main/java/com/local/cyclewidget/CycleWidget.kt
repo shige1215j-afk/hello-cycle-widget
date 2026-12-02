@@ -558,13 +558,18 @@ class CycleRefreshWorker(
 
 class OpenHelloCyclingActivity : Activity() {
     companion object {
-        // HELLO CYCLING 公式LINEミニアプリURL
-        private const val LINE_MINI_APP_URL = "https://liff.line.me/1656283056-V4m4ZGWR"
+        private const val LINE_MINI_APP_BASE_URL = "https://miniapp.line.me/1656283056-V4m4ZGWR"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val uri = Uri.parse(LINE_MINI_APP_URL)
+        val stationId = CyclePrefs.getStationMeta(this)?.stationId
+        val targetUrl = if (!stationId.isNullOrEmpty()) {
+            "$LINE_MINI_APP_BASE_URL/station?id=$stationId&is_kuroad=false"
+        } else {
+            LINE_MINI_APP_BASE_URL
+        }
+        val uri = Uri.parse(targetUrl)
         try {
             val lineIntent = Intent(Intent.ACTION_VIEW, uri).apply {
                 setPackage("jp.naver.line.android")
