@@ -710,17 +710,17 @@ class CycleWidgetReceiver : AppWidgetProvider() {
             }
 
             val (dockBgRes, dockTextRes) = when {
-                data.docksAvailable <= 0 -> R.color.widget_dock_full_bg to R.color.widget_dock_full_text
-                data.docksAvailable <= 2 -> R.color.widget_dock_warn_bg to R.color.widget_dock_warn_text
-                else -> R.color.widget_dock_bg to R.color.widget_dock_text
-            }
-            views.setInt(
-                R.id.txt_docks_num,
-                "setBackgroundTintList",
-                ColorStateList.valueOf(context.getColor(dockBgRes))
-            )
-            views.setTextColor(R.id.txt_docks_num, context.getColor(dockTextRes))
-            views.setTextViewText(R.id.txt_docks_num, "返却枠 ${data.docksAvailable}")
+    data.docksAvailable <= 0 -> R.color.widget_dock_full_bg to R.color.widget_dock_full_text
+    data.docksAvailable <= 2 -> R.color.widget_dock_warn_bg to R.color.widget_dock_warn_text
+    else -> R.color.widget_dock_bg to R.color.widget_dock_text
+}
+views.setInt(
+    R.id.txt_docks_num,
+    "setBackgroundTintList",
+    context.getColor(dockBgRes)
+)
+views.setTextColor(R.id.txt_docks_num, context.getColor(dockTextRes))
+views.setTextViewText(R.id.txt_docks_num, "返却枠 ${data.docksAvailable}")
 
             return views
         }
