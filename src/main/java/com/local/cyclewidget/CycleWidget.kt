@@ -558,12 +558,18 @@ class CycleRefreshWorker(
 
 class OpenHelloCyclingActivity : Activity() {
     companion object {
+        const val EXTRA_STATION_ID = "extra_station_id"
         private const val LINE_MINI_APP_BASE_URL = "https://miniapp.line.me/1656283056-V4m4ZGWR"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val stationId = CyclePrefs.getStationMeta(this)?.stationId
+        val extraId = intent?.getStringExtra(EXTRA_STATION_ID)
+        val stationId = if (!extraId.isNullOrEmpty()) {
+            extraId
+        } else {
+            CyclePrefs.getStationMeta(this)?.stationId
+        }
         val targetUrl = if (!stationId.isNullOrEmpty()) {
             "$LINE_MINI_APP_BASE_URL/station?id=$stationId&is_kuroad=false"
         } else {
