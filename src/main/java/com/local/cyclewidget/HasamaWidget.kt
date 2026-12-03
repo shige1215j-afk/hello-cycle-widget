@@ -117,7 +117,7 @@ object HasamaFetcher {
             try {
                 val code = conn.responseCode
                 if (code !in 200..299) {
-                    return HasamaStatus(nowStr, empty, empty, "取得エラー: HTTP $code\n（タップで再試行）")
+                    return HasamaStatus(nowStr, empty, empty, "HTTP $code\n（再試行）")
                 }
                 val buffered = BufferedInputStream(conn.inputStream, 16 * 1024)
                 val isGzip = conn.contentEncoding?.contains("gzip", ignoreCase = true) == true
@@ -174,18 +174,18 @@ object HasamaFetcher {
             }
 
             if (s1 == null && s2 == null) {
-                HasamaStatus(nowStr, empty, empty, "飯山満駅のデータが見つかりません\n（タップで再試行）")
+                HasamaStatus(nowStr, empty, empty, "データなし\n（再試行）")
             } else {
                 HasamaStatus(nowStr, s1 ?: empty, s2 ?: empty, null)
             }
         } catch (e: Exception) {
             val reason = when (e) {
                 is SocketTimeoutException -> "タイムアウト"
-                is UnknownHostException -> "オフライン/通信制限"
+                is UnknownHostException -> "通信エラー"
                 is SSLException -> "SSLエラー"
                 else -> e.javaClass.simpleName
             }
-            HasamaStatus(nowStr, empty, empty, "取得エラー: $reason\n（タップで再試行）")
+            HasamaStatus(nowStr, empty, empty, "$reason\n（再試行）")
         }
     }
 
@@ -230,7 +230,7 @@ class HasamaRefreshWorker(
         } catch (e: Throwable) {
             val nowStr = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
             val empty = HasamaStationData(0, 0, false)
-            HasamaStatus(nowStr, empty, empty, "処理エラー: ${e.javaClass.simpleName}\n（タップで再試行）")
+            HasamaStatus(nowStr, empty, empty, "エラー\n（再試行）")
         }
 
         if (result.error == null) {
@@ -299,18 +299,18 @@ class HasamaWidgetReceiver : AppWidgetProvider() {
 
         private fun buildInitialViews(context: Context): RemoteViews {
             val views = buildBaseViews(context)
-            views.setTextViewText(R.id.txt_hasama_updated, "未取得")
-            views.setTextViewText(R.id.btn_hasama_refresh, "↻ 更新")
+            views.setTextViewText(R.id.txt_hasama_updated, "--:--")
+            views.setTextViewText(R.id.btn_hasama_refresh, "↻")
             views.setViewVisibility(R.id.txt_hasama_status, View.VISIBLE)
             views.setViewVisibility(R.id.hasama_container, View.GONE)
-            views.setTextViewText(R.id.txt_hasama_status, "「↻ 更新」またはここをタップして取得")
+            views.setTextViewText(R.id.txt_hasama_status, "↻ を押して取得")
             return views
         }
 
         private fun buildResultViews(context: Context, data: HasamaStatus): RemoteViews {
             val views = buildBaseViews(context)
-            views.setTextViewText(R.id.txt_hasama_updated, "${data.updatedAt} 更新")
-            views.setTextViewText(R.id.btn_hasama_refresh, "↻ 更新")
+            views.setTextViewText(R.id.txt_hasama_updated, data.updatedAt)
+            views.setTextViewText(R.id.btn_hasama_refresh, "↻")
 
             if (data.error != null) {
                 views.setViewVisibility(R.id.txt_hasama_status, View.VISIBLE)
@@ -322,13 +322,13 @@ class HasamaWidgetReceiver : AppWidgetProvider() {
             views.setViewVisibility(R.id.txt_hasama_status, View.GONE)
             views.setViewVisibility(R.id.hasama_container, View.VISIBLE)
 
-            val s1Text = if (data.station1.isRenting) "貸出 ${data.station1.bikesAvailable}台" else "貸出停止中"
-            val s2Text = if (data.station2.isRenting) "貸出 ${data.station2.bikesAvailable}台" else "貸出停止中"
+            val s1Text = if (data.station1.isRenting) "${data.station1.bikesAvailable}台" else "停止中"
+            val s2Text = if (data.station2.isRenting) "${data.station2.bikesAvailable}台" else "停止中"
 
             views.setTextViewText(R.id.txt_hasama1_bikes, s1Text)
-            views.setTextViewText(R.id.txt_hasama1_docks, "返却枠 ${data.station1.docksAvailable}")
+            views.setTextViewText(R.id.txt_hasama1_docks, "返 ${data.station1.docksAvailable}")
             views.setTextViewText(R.id.txt_hasama2_bikes, s2Text)
-            views.setTextViewText(R.id.txt_hasama2_docks, "返却枠 ${data.station2.docksAvailable}")
+            views.setTextViewText(R.id.txt_hasama2_docks, "返 ${data.station2.docksAvailable}")
 
             return views
         }
@@ -366,8 +366,8 @@ class HasamaWidgetReceiver : AppWidgetProvider() {
 
             for (id in ids) {
                 val loadingViews = buildBaseViews(context)
-                loadingViews.setTextViewText(R.id.txt_hasama_updated, "取得中...")
-                loadingViews.setTextViewText(R.id.btn_hasama_refresh, "...")
+                loadingViews.setTextViewText(R.id.txt_hasama_updated, "...")
+                loadingViews.setTextViewText(R.id.btn_hasama_refresh, "…")
                 manager.updateAppWidget(id, loadingViews)
             }
 
