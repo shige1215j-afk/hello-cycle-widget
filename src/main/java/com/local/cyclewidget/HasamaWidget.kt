@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.os.Bundle
 import android.util.JsonReader
 import android.util.JsonToken
@@ -267,7 +266,7 @@ class HasamaWidgetReceiver : AppWidgetProvider() {
             views.setInt(
                 viewId,
                 "setBackgroundTintList",
-                ColorStateList.valueOf(context.getColor(bgRes))
+                context.getColor(bgRes)
             )
             views.setTextColor(viewId, context.getColor(textRes))
             views.setTextViewText(viewId, "返 $docksCount")
@@ -336,4 +335,67 @@ class HasamaWidgetReceiver : AppWidgetProvider() {
             }
 
             views.setViewVisibility(R.id.txt_hasama_status, View.GONE)
-            views.
+            views.setViewVisibility(R.id.hasama_container, View.VISIBLE)
+
+            val s1Text = if (data.station1.isRenting) "${data.station1.bikesAvailable}台" else "停止中"
+            val s2Text = if (data.station2.isRenting) "${data.station2.bikesAvailable}台" else "停止中"
+
+            views.setTextViewText(R.id.txt_hasama1_bikes, s1Text)
+            applyDockBadge(context, views, R.id.txt_hasama1_docks, data.station1.docksAvailable)
+
+            views.setTextViewText(R.id.txt_hasama2_bikes, s2Text)
+            applyDockBadge(context, views, R.id.txt_hasama2_docks, data.station2.docksAvailable)
+
+            return views
+        }
+    }
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        val cached = HasamaPrefs.load(context)
+        for (id in appWidgetIds) {
+            val views = if (cached != null) buildResultViews(context, cached) else buildInitialViews(context)
+            appWidgetManager.updateAppWidget(id, views)
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH_HASAMA) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, HasamaWidgetReceiver::class.java)
+            )
+            if (ids.isEmpty()) return
+
+            for (id in ids) {
+                val loadingViews = buildBaseViews(context)
+                loadingViews.setTextViewText(R.id.txt_hasama_updated, "...")
+                loadingViews.setTextViewText(R.id.btn_hasama_refresh, "…")
+                manager.updateAppWidget(id, loadingViews)
+            }
+
+            val request = OneTimeWorkRequestBuilder<HasamaRefreshWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                request
+            )
+        }
+    }
+}
