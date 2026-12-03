@@ -258,16 +258,12 @@ class HasamaWidgetReceiver : AppWidgetProvider() {
         }
 
         private fun applyDockBadge(context: Context, views: RemoteViews, viewId: Int, docksCount: Int) {
-            val (bgRes, textRes) = when {
-                docksCount <= 0 -> R.color.widget_dock_full_bg to R.color.widget_dock_full_text
-                docksCount <= 2 -> R.color.widget_dock_warn_bg to R.color.widget_dock_warn_text
-                else -> R.color.widget_dock_bg to R.color.widget_dock_text
+            val (bgDrawable, textRes) = when {
+                docksCount <= 0 -> R.drawable.bg_dock_full to R.color.widget_dock_full_text
+                docksCount <= 2 -> R.drawable.bg_dock_warn to R.color.widget_dock_warn_text
+                else -> R.drawable.bg_dock_ok to R.color.widget_dock_text
             }
-            views.setInt(
-                viewId,
-                "setBackgroundTintList",
-                context.getColor(bgRes)
-            )
+            views.setInt(viewId, "setBackgroundResource", bgDrawable)
             views.setTextColor(viewId, context.getColor(textRes))
             views.setTextViewText(viewId, "返 $docksCount")
         }
