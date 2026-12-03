@@ -5,9 +5,9 @@
     android:background="@drawable/bg_rounded"
     android:backgroundTint="@color/widget_surface"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="10dp">
 
-    <!-- 上段ヘッダー：ピル型ステーション名 ＋ 更新時刻 ＋ 更新ボタン -->
+    <!-- 上段ヘッダー -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -21,11 +21,11 @@
             android:background="@drawable/bg_rounded"
             android:backgroundTint="@color/widget_station_bg"
             android:maxLines="1"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="5dp"
-            android:text="🚲 市営二宮第二団地"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="4dp"
+            android:text="🚲 二宮"
             android:textColor="@color/widget_station_text"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
@@ -36,10 +36,10 @@
             android:ellipsize="end"
             android:gravity="end"
             android:maxLines="1"
-            android:paddingEnd="6dp"
-            android:text="未取得"
+            android:paddingEnd="4dp"
+            android:text="--:--"
             android:textColor="@color/widget_text_secondary"
-            android:textSize="11sp" />
+            android:textSize="10sp" />
 
         <TextView
             android:id="@+id/btn_refresh"
@@ -48,152 +48,113 @@
             android:background="@drawable/bg_rounded"
             android:backgroundTint="@color/widget_refresh_bg"
             android:maxLines="1"
-            android:paddingHorizontal="11dp"
-            android:paddingVertical="5dp"
-            android:text="↻ 更新"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="4dp"
+            android:text="↻"
             android:textColor="@color/widget_refresh_text"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 未取得・エラー時のステータス枠（タップで取得／再試行） -->
+    <!-- 未取得・エラー時 -->
     <TextView
         android:id="@+id/txt_status"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:background="@drawable/bg_card"
         android:backgroundTint="@color/widget_status_bg"
         android:gravity="center"
-        android:padding="12dp"
-        android:text="「↻ 更新」またはここをタップして取得"
+        android:padding="8dp"
+        android:text="↻ を押して取得"
         android:textColor="@color/widget_text_primary"
-        android:textSize="12sp"
+        android:textSize="11sp"
         android:textStyle="bold"
         android:visibility="visible" />
 
-    <!-- メイン表示カード（タップでLINEミニアプリ起動） -->
+    <!-- メイン表示エリア -->
     <LinearLayout
         android:id="@+id/cycle_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:orientation="vertical"
         android:visibility="gone">
 
         <LinearLayout
             android:id="@+id/card_main"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_height="match_parent"
             android:background="@drawable/bg_card"
             android:backgroundTint="@color/widget_card_bg"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="10dp">
+            android:orientation="vertical"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp">
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/txt_bikes_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:text="貸出可能"
-                    android:textColor="@color/widget_text_primary"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:gravity="bottom"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/txt_bikes_count"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:maxLines="1"
-                        android:text="0台"
-                        android:textColor="@color/widget_text_primary"
-                        android:textSize="24sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/txt_bikes_capacity"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:maxLines="1"
-                        android:paddingBottom="2dp"
-                        android:text="/ 6台"
-                        android:textColor="@color/widget_text_secondary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/txt_vehicle_types"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:ellipsize="end"
-                    android:maxLines="2"
-                    android:textColor="@color/widget_text_primary"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/txt_sub_note"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="タップでLINEを開き電池残量・予約を確認"
-                    android:textColor="@color/widget_text_secondary"
-                    android:textSize="10sp" />
-            </LinearLayout>
-
-            <!-- 右側：返却枠バッジ -->
-            <LinearLayout
+            <TextView
+                android:id="@+id/txt_bikes_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:maxLines="1"
+                android:text="貸出可能"
+                android:textColor="@color/widget_text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="bottom"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/txt_bikes_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="0台"
+                    android:textColor="@color/widget_text_primary"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txt_bikes_capacity"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:maxLines="1"
+                    android:text="/ 6"
+                    android:textColor="@color/widget_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/txt_docks_num"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
                 android:background="@drawable/bg_rounded"
                 android:backgroundTint="@color/widget_dock_bg"
-                android:gravity="center"
-                android:minWidth="62dp"
-                android:orientation="vertical"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="8dp">
+                android:maxLines="1"
+                android:paddingHorizontal="9dp"
+                android:paddingVertical="3dp"
+                android:text="返却枠 0"
+                android:textColor="@color/widget_dock_text"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:text="返却枠"
-                    android:textColor="@color/widget_dock_text"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/txt_docks_num"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:text="0"
-                    android:textColor="@color/widget_dock_text"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+            <TextView
+                android:id="@+id/txt_vehicle_types"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text=""
+                android:textColor="@color/widget_text_secondary"
+                android:textSize="10sp"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>
