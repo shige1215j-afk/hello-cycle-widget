@@ -219,3 +219,121 @@ object HasamaFetcher {
         }
     }
 }
+
+class HasamaRefreshWorker(
+    appContext: Context,
+    workerParams: WorkerParameters
+) : CoroutineWorker(appContext, workerParams) {
+
+    override suspend fun doWork(): Result {
+        val result = try {
+            HasamaFetcher.fetch()
+        } catch (e: Throwable) {
+            val nowStr = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
+            val empty = HasamaStationData(0, 0, false)
+            HasamaStatus(nowStr, empty, empty, "エラー\n（再試行）")
+        }
+
+        if (result.error == null) {
+            HasamaPrefs.save(applicationContext, result)
+        }
+        HasamaWidgetReceiver.renderResultToAll(applicationContext, result)
+        return Result.success()
+    }
+}
+
+class HasamaWidgetReceiver : AppWidgetProvider() {
+
+    companion object {
+        const val ACTION_REFRESH_HASAMA = "com.local.cyclewidget.ACTION_REFRESH_HASAMA"
+        private const val WORK_NAME = "hasama_widget_manual_refresh"
+
+        fun renderResultToAll(context: Context, data: HasamaStatus) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, HasamaWidgetReceiver::class.java)
+            )
+            for (id in ids) {
+                manager.updateAppWidget(id, buildResultViews(context, data))
+            }
+        }
+
+        private fun applyDockBadge(context: Context, views: RemoteViews, viewId: Int, docksCount: Int) {
+            val (bgRes, textRes) = when {
+                docksCount <= 0 -> R.color.widget_dock_full_bg to R.color.widget_dock_full_text
+                docksCount <= 2 -> R.color.widget_dock_warn_bg to R.color.widget_dock_warn_text
+                else -> R.color.widget_dock_bg to R.color.widget_dock_text
+            }
+            views.setInt(
+                viewId,
+                "setBackgroundTintList",
+                ColorStateList.valueOf(context.getColor(bgRes))
+            )
+            views.setTextColor(viewId, context.getColor(textRes))
+            views.setTextViewText(viewId, "返 $docksCount")
+        }
+
+        private fun buildBaseViews(context: Context): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.widget_hasama)
+
+            val refreshIntent = Intent(context, HasamaWidgetReceiver::class.java).apply {
+                action = ACTION_REFRESH_HASAMA
+            }
+            val refreshPending = PendingIntent.getBroadcast(
+                context, 300, refreshIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.btn_hasama_refresh, refreshPending)
+            views.setOnClickPendingIntent(R.id.txt_hasama_status, refreshPending)
+
+            val open1 = Intent(context, OpenHelloCyclingActivity::class.java).apply {
+                putExtra(OpenHelloCyclingActivity.EXTRA_STATION_ID, HasamaFetcher.STATION_ID_1)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            views.setOnClickPendingIntent(
+                R.id.card_hasama_1,
+                PendingIntent.getActivity(
+                    context, 301, open1,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+
+            val open2 = Intent(context, OpenHelloCyclingActivity::class.java).apply {
+                putExtra(OpenHelloCyclingActivity.EXTRA_STATION_ID, HasamaFetcher.STATION_ID_2)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            views.setOnClickPendingIntent(
+                R.id.card_hasama_2,
+                PendingIntent.getActivity(
+                    context, 302, open2,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+
+            return views
+        }
+
+        private fun buildInitialViews(context: Context): RemoteViews {
+            val views = buildBaseViews(context)
+            views.setTextViewText(R.id.txt_hasama_updated, "--:--")
+            views.setTextViewText(R.id.btn_hasama_refresh, "↻")
+            views.setViewVisibility(R.id.txt_hasama_status, View.VISIBLE)
+            views.setViewVisibility(R.id.hasama_container, View.GONE)
+            views.setTextViewText(R.id.txt_hasama_status, "↻ を押して取得")
+            return views
+        }
+
+        private fun buildResultViews(context: Context, data: HasamaStatus): RemoteViews {
+            val views = buildBaseViews(context)
+            views.setTextViewText(R.id.txt_hasama_updated, data.updatedAt)
+            views.setTextViewText(R.id.btn_hasama_refresh, "↻")
+
+            if (data.error != null) {
+                views.setViewVisibility(R.id.txt_hasama_status, View.VISIBLE)
+                views.setViewVisibility(R.id.hasama_container, View.GONE)
+                views.setTextViewText(R.id.txt_hasama_status, data.error)
+                return views
+            }
+
+            views.setViewVisibility(R.id.txt_hasama_status, View.GONE)
+            views.
