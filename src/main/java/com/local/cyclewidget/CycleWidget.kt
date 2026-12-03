@@ -444,7 +444,7 @@ object HelloCyclingFetcher {
 
         return active.entries.joinToString(" / ") { (id, count) ->
             val label = typeMap[id] ?: "車種$id"
-            "$label${count}台"
+            "$label ${count}台"
         }
     }
 
@@ -533,3 +533,249 @@ object HelloCyclingFetcher {
                 reader.skipValue()
                 null
             }
+        }
+    }
+
+    private fun formatVehicleLabel(
+        name: String?,
+        formFactor: String?,
+        propulsion: String?
+    ): String {
+        val cleaned = name?.trim()
+        if (!cleaned.isNullOrEmpty()) {
+            return when {
+                cleaned.equals("electric_assist", ignoreCase = true) -> "電動アシスト"
+                cleaned.equals("bicycle", ignoreCase = true) -> "自転車"
+                cleaned.contains("電動アシスト自転車") -> cleaned.replace("電動アシスト自転車", "電動アシスト")
+                else -> cleaned
+            }
+        }
+        return when (formFactor) {
+            "bicycle" -> when (propulsion) {
+                "electric_assist" -> "電動アシスト"
+                "electric" -> "電動サイクル"
+                else -> "自転車"
+            }
+            "cargo_bicycle" -> "子乗せ/カーゴ"
+            "scooter_standing" -> "電動キックボード"
+            "scooter_seated", "moped" -> "電動スクーター"
+            else -> "自転車"
+        }
+    }
+}
+
+class CycleRefreshWorker(
+    appContext: Context,
+    workerParams: WorkerParameters
+) : CoroutineWorker(appContext, workerParams) {
+
+    override suspend fun doWork(): Result {
+        val result = try {
+            HelloCyclingFetcher.fetch(applicationContext)
+        } catch (e: Throwable) {
+            val nowStr = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
+            CycleStatus(
+                nowStr, 0, 0, 6, false, 0, "",
+                "エラー: ${e.javaClass.simpleName}\n（タップで再試行）"
+            )
+        }
+
+        if (result.error == null) {
+            CyclePrefs.saveLastStatus(applicationContext, result)
+        }
+        CycleWidgetReceiver.renderResultToAll(applicationContext, result)
+        return Result.success()
+    }
+}
+
+class OpenHelloCyclingActivity : Activity() {
+    companion object {
+        const val EXTRA_STATION_ID = "extra_station_id"
+        private const val LINE_MINI_APP_BASE_URL = "https://miniapp.line.me/1656283056-V4m4ZGWR"
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val extraId = intent?.getStringExtra(EXTRA_STATION_ID)
+        val stationId = if (!extraId.isNullOrEmpty()) {
+            extraId
+        } else {
+            CyclePrefs.getStationMeta(this)?.stationId
+        }
+        val targetUrl = if (!stationId.isNullOrEmpty()) {
+            "$LINE_MINI_APP_BASE_URL/station?id=$stationId&is_kuroad=false"
+        } else {
+            LINE_MINI_APP_BASE_URL
+        }
+        val uri = Uri.parse(targetUrl)
+        try {
+            val lineIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage("jp.naver.line.android")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(lineIntent)
+        } catch (_: Exception) {
+            try {
+                val fallbackIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(fallbackIntent)
+            } catch (_: Exception) {
+            }
+        }
+        finish()
+    }
+}
+
+class CycleWidgetReceiver : AppWidgetProvider() {
+
+    companion object {
+        const val ACTION_REFRESH = "com.local.cyclewidget.ACTION_REFRESH"
+        private const val WORK_NAME = "cycle_widget_manual_refresh"
+
+        fun renderResultToAll(context: Context, data: CycleStatus) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, CycleWidgetReceiver::class.java)
+            )
+            for (id in ids) {
+                manager.updateAppWidget(id, buildResultViews(context, data))
+            }
+        }
+
+        private fun buildBaseViews(context: Context): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.widget_cycle)
+
+            val refreshIntent = Intent(context, CycleWidgetReceiver::class.java).apply {
+                action = ACTION_REFRESH
+            }
+            val refreshPendingIntent = PendingIntent.getBroadcast(
+                context,
+                200,
+                refreshIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.btn_refresh, refreshPendingIntent)
+            views.setOnClickPendingIntent(R.id.txt_status, refreshPendingIntent)
+
+            val openIntent = Intent(context, OpenHelloCyclingActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            val openPendingIntent = PendingIntent.getActivity(
+                context,
+                201,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.txt_station, openPendingIntent)
+            views.setOnClickPendingIntent(R.id.card_main, openPendingIntent)
+
+            return views
+        }
+
+        private fun buildInitialViews(context: Context): RemoteViews {
+            val views = buildBaseViews(context)
+            views.setTextViewText(R.id.txt_updated, "--:--")
+            views.setTextViewText(R.id.btn_refresh, "↻")
+            views.setViewVisibility(R.id.txt_status, View.VISIBLE)
+            views.setViewVisibility(R.id.cycle_container, View.GONE)
+            views.setTextViewText(R.id.txt_status, "↻ を押して取得")
+            return views
+        }
+
+        private fun buildResultViews(context: Context, data: CycleStatus): RemoteViews {
+            val views = buildBaseViews(context)
+            views.setTextViewText(R.id.txt_updated, data.updatedAt)
+            views.setTextViewText(R.id.btn_refresh, "↻")
+
+            if (data.error != null) {
+                views.setViewVisibility(R.id.txt_status, View.VISIBLE)
+                views.setViewVisibility(R.id.cycle_container, View.GONE)
+                views.setTextViewText(R.id.txt_status, data.error)
+                return views
+            }
+
+            views.setViewVisibility(R.id.txt_status, View.GONE)
+            views.setViewVisibility(R.id.cycle_container, View.VISIBLE)
+
+            if (!data.isRenting) {
+                views.setTextViewText(R.id.txt_bikes_label, "ステータス")
+                views.setTextViewText(R.id.txt_bikes_count, "停止中")
+                views.setViewVisibility(R.id.txt_bikes_capacity, View.GONE)
+            } else {
+                views.setTextViewText(R.id.txt_bikes_label, "貸出可能")
+                views.setTextViewText(R.id.txt_bikes_count, "${data.bikesAvailable}台")
+                views.setViewVisibility(R.id.txt_bikes_capacity, View.VISIBLE)
+                views.setTextViewText(R.id.txt_bikes_capacity, "/ ${data.capacity}")
+            }
+
+            val (dockBgRes, dockTextRes) = when {
+                data.docksAvailable <= 0 -> R.color.widget_dock_full_bg to R.color.widget_dock_full_text
+                data.docksAvailable <= 2 -> R.color.widget_dock_warn_bg to R.color.widget_dock_warn_text
+                else -> R.color.widget_dock_bg to R.color.widget_dock_text
+            }
+            views.setInt(
+                R.id.txt_docks_num,
+                "setBackgroundTintList",
+                ColorStateList.valueOf(context.getColor(dockBgRes))
+            )
+            views.setTextColor(R.id.txt_docks_num, context.getColor(dockTextRes))
+            views.setTextViewText(R.id.txt_docks_num, "返却枠 ${data.docksAvailable}")
+
+            return views
+        }
+    }
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        val cached = CyclePrefs.loadLastStatus(context)
+        for (id in appWidgetIds) {
+            val views = if (cached != null) {
+                buildResultViews(context, cached)
+            } else {
+                buildInitialViews(context)
+            }
+            appWidgetManager.updateAppWidget(id, views)
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(
+                ComponentName(context, CycleWidgetReceiver::class.java)
+            )
+            if (ids.isEmpty()) return
+
+            for (id in ids) {
+                val loadingViews = buildBaseViews(context)
+                loadingViews.setTextViewText(R.id.txt_updated, "...")
+                loadingViews.setTextViewText(R.id.btn_refresh, "…")
+                manager.updateAppWidget(id, loadingViews)
+            }
+
+            val request = OneTimeWorkRequestBuilder<CycleRefreshWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                request
+            )
+        }
+    }
+}
