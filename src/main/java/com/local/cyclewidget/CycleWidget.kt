@@ -39,6 +39,7 @@ data class CycleStatus(
     val docksAvailable: Int,
     val capacity: Int,
     val isRenting: Boolean,
+    val disabledBikes: Int = 0,
     val vehicleSummary: String = "",
     val error: String? = null
 )
@@ -52,6 +53,7 @@ data class RawStationStatus(
     val bikesAvailable: Int,
     val docksAvailable: Int,
     val isRenting: Boolean,
+    val disabledBikes: Int,
     val vehicleTypeCounts: Map<String, Int>
 )
 
@@ -68,6 +70,7 @@ object CyclePrefs {
     private const val KEY_LAST_BIKES = "last_bikes"
     private const val KEY_LAST_DOCKS = "last_docks"
     private const val KEY_LAST_RENTING = "last_renting"
+    private const val KEY_LAST_DISABLED = "last_disabled"
     private const val KEY_LAST_VEHICLES = "last_vehicles"
 
     fun prefs(context: Context): SharedPreferences =
@@ -121,6 +124,7 @@ object CyclePrefs {
             .putInt(KEY_LAST_DOCKS, status.docksAvailable)
             .putInt(KEY_CAPACITY, status.capacity)
             .putBoolean(KEY_LAST_RENTING, status.isRenting)
+            .putInt(KEY_LAST_DISABLED, status.disabledBikes)
             .putString(KEY_LAST_VEHICLES, status.vehicleSummary)
             .apply()
     }
@@ -134,6 +138,7 @@ object CyclePrefs {
             docksAvailable = p.getInt(KEY_LAST_DOCKS, 0),
             capacity = p.getInt(KEY_CAPACITY, 6),
             isRenting = p.getBoolean(KEY_LAST_RENTING, true),
+            disabledBikes = p.getInt(KEY_LAST_DISABLED, 0),
             vehicleSummary = p.getString(KEY_LAST_VEHICLES, "") ?: "",
             error = null
         )
@@ -160,8 +165,8 @@ object HelloCyclingFetcher {
             }
             if (meta == null) {
                 return CycleStatus(
-                    nowStr, 0, 0, 6, false, "",
-                    "ステーション情報が見つかりません\n（タップで再試行）"
+                    nowStr, 0, 0, 6, false, 0, "",
+                    "情報なし\n（再試行）"
                 )
             }
 
@@ -177,8 +182,8 @@ object HelloCyclingFetcher {
 
             if (meta == null || rawStatus == null) {
                 return CycleStatus(
-                    nowStr, 0, 0, 6, false, "",
-                    "空き状況データが見つかりません\n（タップで再試行）"
+                    nowStr, 0, 0, 6, false, 0, "",
+                    "データなし\n（再試行）"
                 )
             }
 
@@ -189,19 +194,20 @@ object HelloCyclingFetcher {
                 docksAvailable = rawStatus.docksAvailable,
                 capacity = meta.capacity,
                 isRenting = rawStatus.isRenting,
+                disabledBikes = rawStatus.disabledBikes,
                 vehicleSummary = vehicleSummary,
                 error = null
             )
         } catch (e: Exception) {
             val reason = when (e) {
                 is SocketTimeoutException -> "タイムアウト"
-                is UnknownHostException -> "オフライン/通信制限"
+                is UnknownHostException -> "通信エラー"
                 is HttpStatusException -> "HTTP ${e.code}"
                 is SSLException -> "SSLエラー"
-                is IllegalStateException -> "JSON解析エラー"
+                is IllegalStateException -> "解析エラー"
                 else -> e.javaClass.simpleName
             }
-            CycleStatus(nowStr, 0, 0, 6, false, "", "取得エラー: $reason\n（タップで再試行）")
+            CycleStatus(nowStr, 0, 0, 6, false, 0, "", "$reason\n（タップで再試行）")
         }
     }
 
@@ -332,39 +338,57 @@ object HelloCyclingFetcher {
                                 reader.beginArray()
                                 while (reader.hasNext()) {
                                     var id: String? = null
-                                    var bikes = 0
+                                    var bikesField: Int? = null
+                                    var vehiclesField: Int? = null
                                     var docks = 0
+                                    var disabledBikesField = 0
+                                    var disabledVehiclesField = 0
                                     var renting = true
                                     val typeCounts = linkedMapOf<String, Int>()
                                     reader.beginObject()
                                     while (reader.hasNext()) {
                                         when (reader.nextName()) {
                                             "station_id" -> id = reader.nextStringOrNull()
-                                            "num_bikes_available" -> bikes = reader.nextIntOrDefault(0)
+                                            "num_bikes_available" -> bikesField = reader.nextIntOrDefault(0)
+                                            "num_vehicles_available" -> vehiclesField = reader.nextIntOrDefault(0)
                                             "num_docks_available" -> docks = reader.nextIntOrDefault(0)
+                                            "num_bikes_disabled" -> disabledBikesField = reader.nextIntOrDefault(0)
+                                            "num_vehicles_disabled" -> disabledVehiclesField = reader.nextIntOrDefault(0)
                                             "is_renting" -> renting = reader.nextBooleanOrDefault(true)
                                             "vehicle_types_available" -> {
-                                                if (reader.peek() == JsonToken.BEGIN_ARRAY) {
-                                                    reader.beginArray()
-                                                    while (reader.hasNext()) {
-                                                        var typeId: String? = null
-                                                        var count = 0
+                                                when (reader.peek()) {
+                                                    JsonToken.BEGIN_ARRAY -> {
+                                                        reader.beginArray()
+                                                        while (reader.hasNext()) {
+                                                            var typeId: String? = null
+                                                            var count = 0
+                                                            reader.beginObject()
+                                                            while (reader.hasNext()) {
+                                                                when (reader.nextName()) {
+                                                                    "vehicle_type_id" -> typeId = reader.nextStringOrNull()
+                                                                    "count" -> count = reader.nextIntOrDefault(0)
+                                                                    else -> reader.skipValue()
+                                                                }
+                                                            }
+                                                            reader.endObject()
+                                                            if (!typeId.isNullOrEmpty() && count > 0) {
+                                                                typeCounts[typeId] = (typeCounts[typeId] ?: 0) + count
+                                                            }
+                                                        }
+                                                        reader.endArray()
+                                                    }
+                                                    JsonToken.BEGIN_OBJECT -> {
                                                         reader.beginObject()
                                                         while (reader.hasNext()) {
-                                                            when (reader.nextName()) {
-                                                                "vehicle_type_id" -> typeId = reader.nextStringOrNull()
-                                                                "count" -> count = reader.nextIntOrDefault(0)
-                                                                else -> reader.skipValue()
+                                                            val typeId = reader.nextName()
+                                                            val count = reader.nextIntOrDefault(0)
+                                                            if (typeId.isNotEmpty() && count > 0) {
+                                                                typeCounts[typeId] = (typeCounts[typeId] ?: 0) + count
                                                             }
                                                         }
                                                         reader.endObject()
-                                                        if (!typeId.isNullOrEmpty() && count > 0) {
-                                                            typeCounts[typeId] = (typeCounts[typeId] ?: 0) + count
-                                                        }
                                                     }
-                                                    reader.endArray()
-                                                } else {
-                                                    reader.skipValue()
+                                                    else -> reader.skipValue()
                                                 }
                                             }
                                             else -> reader.skipValue()
@@ -372,7 +396,14 @@ object HelloCyclingFetcher {
                                     }
                                     reader.endObject()
                                     if (id == targetId) {
-                                        return RawStationStatus(bikes, docks, renting, typeCounts)
+                                        val availableCandidates = listOfNotNull(bikesField, vehiclesField)
+                                        val bikes = when {
+                                            availableCandidates.isNotEmpty() -> availableCandidates.max()
+                                            typeCounts.isNotEmpty() -> typeCounts.values.sum()
+                                            else -> 0
+                                        }
+                                        val disabled = maxOf(disabledBikesField, disabledVehiclesField)
+                                        return RawStationStatus(bikes, docks, renting, disabled, typeCounts)
                                     }
                                 }
                                 reader.endArray()
@@ -543,8 +574,8 @@ class CycleRefreshWorker(
         } catch (e: Throwable) {
             val nowStr = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
             CycleStatus(
-                nowStr, 0, 0, 6, false, "",
-                "処理エラー: ${e.javaClass.simpleName}\n（タップで再試行）"
+                nowStr, 0, 0, 6, false, 0, "",
+                "エラー: ${e.javaClass.simpleName}\n（タップで再試行）"
             )
         }
 
@@ -643,18 +674,18 @@ class CycleWidgetReceiver : AppWidgetProvider() {
 
         private fun buildInitialViews(context: Context): RemoteViews {
             val views = buildBaseViews(context)
-            views.setTextViewText(R.id.txt_updated, "未取得")
-            views.setTextViewText(R.id.btn_refresh, "↻ 更新")
+            views.setTextViewText(R.id.txt_updated, "--:--")
+            views.setTextViewText(R.id.btn_refresh, "↻")
             views.setViewVisibility(R.id.txt_status, View.VISIBLE)
             views.setViewVisibility(R.id.cycle_container, View.GONE)
-            views.setTextViewText(R.id.txt_status, "「↻ 更新」またはここをタップして取得")
+            views.setTextViewText(R.id.txt_status, "↻ を押して取得")
             return views
         }
 
         private fun buildResultViews(context: Context, data: CycleStatus): RemoteViews {
             val views = buildBaseViews(context)
-            views.setTextViewText(R.id.txt_updated, "${data.updatedAt} 更新")
-            views.setTextViewText(R.id.btn_refresh, "↻ 更新")
+            views.setTextViewText(R.id.txt_updated, data.updatedAt)
+            views.setTextViewText(R.id.btn_refresh, "↻")
 
             if (data.error != null) {
                 views.setViewVisibility(R.id.txt_status, View.VISIBLE)
@@ -668,30 +699,30 @@ class CycleWidgetReceiver : AppWidgetProvider() {
 
             if (!data.isRenting) {
                 views.setTextViewText(R.id.txt_bikes_label, "ステータス")
-                views.setTextViewText(R.id.txt_bikes_count, "貸出停止中")
+                views.setTextViewText(R.id.txt_bikes_count, "停止中")
                 views.setViewVisibility(R.id.txt_bikes_capacity, View.GONE)
             } else {
                 views.setTextViewText(R.id.txt_bikes_label, "貸出可能")
                 views.setTextViewText(R.id.txt_bikes_count, "${data.bikesAvailable}台")
                 views.setViewVisibility(R.id.txt_bikes_capacity, View.VISIBLE)
-                views.setTextViewText(R.id.txt_bikes_capacity, "/ ${data.capacity}台")
+                views.setTextViewText(R.id.txt_bikes_capacity, "/ ${data.capacity}")
             }
 
-            views.setTextViewText(R.id.txt_docks_num, "${data.docksAvailable}")
+            views.setTextViewText(R.id.txt_docks_num, "返却枠 ${data.docksAvailable}")
 
+            val detailParts = mutableListOf<String>()
             if (data.isRenting && data.vehicleSummary.isNotEmpty()) {
+                detailParts.add(data.vehicleSummary)
+            }
+            if (data.disabledBikes > 0) {
+                detailParts.add("不可 ${data.disabledBikes}台")
+            }
+            if (detailParts.isNotEmpty()) {
                 views.setViewVisibility(R.id.txt_vehicle_types, View.VISIBLE)
-                views.setTextViewText(R.id.txt_vehicle_types, data.vehicleSummary)
+                views.setTextViewText(R.id.txt_vehicle_types, detailParts.joinToString(" / "))
             } else {
                 views.setViewVisibility(R.id.txt_vehicle_types, View.GONE)
             }
-
-            val subNote = if (data.bikesAvailable > 0 && data.isRenting) {
-                "タップでLINEを開き電池残量・予約を確認"
-            } else {
-                "現在借りられる自転車がありません（タップでLINE起動）"
-            }
-            views.setTextViewText(R.id.txt_sub_note, subNote)
 
             return views
         }
@@ -733,8 +764,8 @@ class CycleWidgetReceiver : AppWidgetProvider() {
 
             for (id in ids) {
                 val loadingViews = buildBaseViews(context)
-                loadingViews.setTextViewText(R.id.txt_updated, "取得中...")
-                loadingViews.setTextViewText(R.id.btn_refresh, "...")
+                loadingViews.setTextViewText(R.id.txt_updated, "...")
+                loadingViews.setTextViewText(R.id.btn_refresh, "…")
                 manager.updateAppWidget(id, loadingViews)
             }
 
