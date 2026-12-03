@@ -1,14 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">@android:color/system_neutral1_0</color>
-    <color name="widget_card_bg">@android:color/system_accent1_50</color>
-    <color name="widget_status_bg">@android:color/system_accent1_50</color>
-    <color name="widget_station_bg">@android:color/system_accent3_100</color>
-    <color name="widget_station_text">@android:color/system_accent3_900</color>
-    <color name="widget_refresh_bg">@android:color/system_accent1_500</color>
-    <color name="widget_refresh_text">@android:color/system_neutral1_0</color>
-    <color name="widget_text_primary">@android:color/system_accent1_900</color>
-    <color name="widget_text_secondary">@android:color/system_neutral2_600</color>
-    <color name="widget_dock_bg">@android:color/system_accent3_200</color>
-    <color name="widget_dock_text">@android:color/system_accent3_900</color>
+    <color name="widget_surface">#F5F7FA</color>
+    <color name="widget_card_bg">#E6ECF2</color>
+    <color name="widget_station_bg">#DCE6F2</color>
+    <color name="widget_station_text">#1D2D44</color>
+    <color name="widget_refresh_bg">#4A5568</color>
+    <color name="widget_refresh_text">#FFFFFF</color>
+    <color name="widget_text_primary">#111827</color>
+    <color name="widget_text_secondary">#526071</color>
+    <color name="widget_status_bg">#E6ECF2</color>
+
+    <!-- 返却枠バッジ：余裕あり（3枠以上） -->
+    <color name="widget_dock_bg">#D1FAE5</color>
+    <color name="widget_dock_text">#065F46</color>
+
+    <!-- 返却枠バッジ：わずか（1〜2枠） -->
+    <color name="widget_dock_warn_bg">#FEF3C7</color>
+    <color name="widget_dock_warn_text">#92400E</color>
+
+    <!-- 返却枠バッジ：満車（0枠） -->
+    <color name="widget_dock_full_bg">#FEE2E2</color>
+    <color name="widget_dock_full_text">#991B1B</color>
 </resources>
