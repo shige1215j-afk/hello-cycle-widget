@@ -31,5 +31,18 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/cycle_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".HasamaWidgetReceiver"
+            android:exported="true"
+            android:label="飯山満駅前（2ヶ所） 自転車空き状況">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.local.cyclewidget.ACTION_REFRESH_HASAMA" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hasama_widget_info" />
+        </receiver>
     </application>
 </manifest>
