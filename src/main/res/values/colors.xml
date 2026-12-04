@@ -1,24 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">#F5F7FA</color>
-    <color name="widget_card_bg">#E6ECF2</color>
-    <color name="widget_station_bg">#DCE6F2</color>
-    <color name="widget_station_text">#1D2D44</color>
-    <color name="widget_refresh_bg">#4A5568</color>
-    <color name="widget_refresh_text">#FFFFFF</color>
-    <color name="widget_text_primary">#111827</color>
-    <color name="widget_text_secondary">#526071</color>
-    <color name="widget_status_bg">#E6ECF2</color>
+    <color name="m3_surface">#FFFFFF</color>
+    <color name="m3_card">#E8ECF0</color>
+    <color name="m3_pill">#DCE6F2</color>
+    <color name="m3_refresh_bg">#4A4E54</color>
+    <color name="m3_refresh_text">#FFFFFF</color>
+    <color name="m3_text_primary">#111827</color>
+    <color name="m3_text_secondary">#526071</color>
 
-    <!-- 返却枠バッジ：余裕あり（3枠以上） -->
-    <color name="widget_dock_bg">#D1FAE5</color>
-    <color name="widget_dock_text">#065F46</color>
-
-    <!-- 返却枠バッジ：わずか（1〜2枠） -->
+    <color name="widget_dock_bg">#DCFCE7</color>
+    <color name="widget_dock_text">#166534</color>
     <color name="widget_dock_warn_bg">#FEF3C7</color>
     <color name="widget_dock_warn_text">#92400E</color>
-
-    <!-- 返却枠バッジ：満車（0枠） -->
     <color name="widget_dock_full_bg">#FEE2E2</color>
     <color name="widget_dock_full_text">#991B1B</color>
 </resources>
