@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="m3_surface">@android:color/system_neutral1_900</color>
+    <color name="m3_card">@android:color/system_neutral1_800</color>
+    <color name="m3_pill">@android:color/system_accent2_800</color>
+    <color name="m3_refresh_bg">@android:color/system_accent1_200</color>
+    <color name="m3_refresh_text">@android:color/system_accent1_900</color>
+    <color name="m3_text_primary">@android:color/system_neutral1_50</color>
+    <color name="m3_text_secondary">@android:color/system_neutral2_300</color>
+
+    <color name="widget_dock_bg">#14532D</color>
+    <color name="widget_dock_text">#BBF7D0</color>
+    <color name="widget_dock_warn_bg">#78350F</color>
+    <color name="widget_dock_warn_text">#FDE68A</color>
+    <color name="widget_dock_full_bg">#7F1D1D</color>
+    <color name="widget_dock_full_text">#FECACA</color>
+</resources>
