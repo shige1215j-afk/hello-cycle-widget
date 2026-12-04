@@ -2,27 +2,23 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-
-    <queries>
-        <package android:name="jp.naver.line.android" />
-    </queries>
 
     <application
         android:allowBackup="true"
-        android:label="二宮シェアサイクル"
-        android:supportsRtl="true"
-        android:theme="@android:style/Theme.DeviceDefault">
+        android:icon="@android:drawable/ic_menu_directions"
+        android:label="シェアサイクル"
+        android:supportsRtl="true">
 
         <activity
             android:name=".OpenHelloCyclingActivity"
             android:exported="false"
-            android:theme="@android:style/Theme.NoDisplay" />
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <receiver
             android:name=".CycleWidgetReceiver"
             android:exported="true"
-            android:label="市営二宮第二団地 自転車空き状況">
+            android:label="シェアサイクル（二宮・飯山満）">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.local.cyclewidget.ACTION_REFRESH" />
@@ -32,17 +28,5 @@
                 android:resource="@xml/cycle_widget_info" />
         </receiver>
 
-        <receiver
-            android:name=".HasamaWidgetReceiver"
-            android:exported="true"
-            android:label="飯山満駅前（2ヶ所） 自転車空き状況">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.local.cyclewidget.ACTION_REFRESH_HASAMA" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/hasama_widget_info" />
-        </receiver>
     </application>
 </manifest>
