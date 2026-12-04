@@ -33,47 +33,46 @@ import java.util.Locale
 import java.util.zip.GZIPInputStream
 import javax.net.ssl.SSLException
 
-data class CycleStatus(
-    val updatedAt: String,
-    val bikesAvailable: Int,
-    val docksAvailable: Int,
-    val capacity: Int,
-    val isRenting: Boolean,
-    val disabledBikes: Int = 0,
-    val vehicleSummary: String = "",
-    val error: String? = null
-)
-
 data class StationMeta(
     val stationId: String,
     val capacity: Int
 )
 
-data class RawStationStatus(
+data class StationSimpleStatus(
     val bikesAvailable: Int,
     val docksAvailable: Int,
-    val isRenting: Boolean,
-    val disabledBikes: Int,
-    val vehicleTypeCounts: Map<String, Int>
+    val isRenting: Boolean
+)
+
+data class UnifiedCycleStatus(
+    val updatedAt: String,
+    val ninomiya: StationSimpleStatus,
+    val ninomiyaCapacity: Int,
+    val hasama1: StationSimpleStatus,
+    val hasama2: StationSimpleStatus,
+    val error: String? = null
 )
 
 private class HttpStatusException(val code: Int) : Exception("HTTP $code")
 
 object CyclePrefs {
-    private const val PREFS_NAME = "cycle_widget_prefs_v2"
+    private const val PREFS_NAME = "cycle_widget_prefs_v3"
     private const val KEY_STATION_ID = "station_id"
     private const val KEY_CAPACITY = "capacity"
-    private const val KEY_VEHICLE_TYPES = "vehicle_types"
 
     private const val KEY_HAS_CACHE = "has_cache"
-    private const val KEY_LAST_UPDATED = "last_updated"
-    private const val KEY_LAST_BIKES = "last_bikes"
-    private const val KEY_LAST_DOCKS = "last_docks"
-    private const val KEY_LAST_RENTING = "last_renting"
-    private const val KEY_LAST_DISABLED = "last_disabled"
-    private const val KEY_LAST_VEHICLES = "last_vehicles"
+    private const val KEY_UPDATED = "updated"
+    private const val KEY_N_BIKES = "n_bikes"
+    private const val KEY_N_DOCKS = "n_docks"
+    private const val KEY_N_RENTING = "n_renting"
+    private const val KEY_H1_BIKES = "h1_bikes"
+    private const val KEY_H1_DOCKS = "h1_docks"
+    private const val KEY_H1_RENTING = "h1_renting"
+    private const val KEY_H2_BIKES = "h2_bikes"
+    private const val KEY_H2_DOCKS = "h2_docks"
+    private const val KEY_H2_RENTING = "h2_renting"
 
-    fun prefs(context: Context): SharedPreferences =
+    private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun getStationMeta(context: Context): StationMeta? {
@@ -97,49 +96,44 @@ object CyclePrefs {
             .apply()
     }
 
-    fun loadVehicleTypes(context: Context): Map<String, String> {
-        val raw = prefs(context).getString(KEY_VEHICLE_TYPES, null) ?: return emptyMap()
-        val map = mutableMapOf<String, String>()
-        raw.lineSequence().forEach { line ->
-            val idx = line.indexOf('=')
-            if (idx > 0) {
-                map[line.substring(0, idx)] = line.substring(idx + 1)
-            }
-        }
-        return map
-    }
-
-    fun saveVehicleTypes(context: Context, map: Map<String, String>) {
-        val serialized = map.entries.joinToString("\n") { (k, v) ->
-            "$k=${v.replace("\n", " ")}"
-        }
-        prefs(context).edit().putString(KEY_VEHICLE_TYPES, serialized).apply()
-    }
-
-    fun saveLastStatus(context: Context, status: CycleStatus) {
+    fun saveLastStatus(context: Context, status: UnifiedCycleStatus) {
         prefs(context).edit()
             .putBoolean(KEY_HAS_CACHE, true)
-            .putString(KEY_LAST_UPDATED, status.updatedAt)
-            .putInt(KEY_LAST_BIKES, status.bikesAvailable)
-            .putInt(KEY_LAST_DOCKS, status.docksAvailable)
-            .putInt(KEY_CAPACITY, status.capacity)
-            .putBoolean(KEY_LAST_RENTING, status.isRenting)
-            .putInt(KEY_LAST_DISABLED, status.disabledBikes)
-            .putString(KEY_LAST_VEHICLES, status.vehicleSummary)
+            .putString(KEY_UPDATED, status.updatedAt)
+            .putInt(KEY_CAPACITY, status.ninomiyaCapacity)
+            .putInt(KEY_N_BIKES, status.ninomiya.bikesAvailable)
+            .putInt(KEY_N_DOCKS, status.ninomiya.docksAvailable)
+            .putBoolean(KEY_N_RENTING, status.ninomiya.isRenting)
+            .putInt(KEY_H1_BIKES, status.hasama1.bikesAvailable)
+            .putInt(KEY_H1_DOCKS, status.hasama1.docksAvailable)
+            .putBoolean(KEY_H1_RENTING, status.hasama1.isRenting)
+            .putInt(KEY_H2_BIKES, status.hasama2.bikesAvailable)
+            .putInt(KEY_H2_DOCKS, status.hasama2.docksAvailable)
+            .putBoolean(KEY_H2_RENTING, status.hasama2.isRenting)
             .apply()
     }
 
-    fun loadLastStatus(context: Context): CycleStatus? {
+    fun loadLastStatus(context: Context): UnifiedCycleStatus? {
         val p = prefs(context)
         if (!p.getBoolean(KEY_HAS_CACHE, false)) return null
-        return CycleStatus(
-            updatedAt = p.getString(KEY_LAST_UPDATED, "--:--") ?: "--:--",
-            bikesAvailable = p.getInt(KEY_LAST_BIKES, 0),
-            docksAvailable = p.getInt(KEY_LAST_DOCKS, 0),
-            capacity = p.getInt(KEY_CAPACITY, 6),
-            isRenting = p.getBoolean(KEY_LAST_RENTING, true),
-            disabledBikes = p.getInt(KEY_LAST_DISABLED, 0),
-            vehicleSummary = p.getString(KEY_LAST_VEHICLES, "") ?: "",
+        return UnifiedCycleStatus(
+            updatedAt = p.getString(KEY_UPDATED, "--:--") ?: "--:--",
+            ninomiya = StationSimpleStatus(
+                p.getInt(KEY_N_BIKES, 0),
+                p.getInt(KEY_N_DOCKS, 0),
+                p.getBoolean(KEY_N_RENTING, true)
+            ),
+            ninomiyaCapacity = p.getInt(KEY_CAPACITY, 6),
+            hasama1 = StationSimpleStatus(
+                p.getInt(KEY_H1_BIKES, 0),
+                p.getInt(KEY_H1_DOCKS, 0),
+                p.getBoolean(KEY_H1_RENTING, true)
+            ),
+            hasama2 = StationSimpleStatus(
+                p.getInt(KEY_H2_BIKES, 0),
+                p.getInt(KEY_H2_DOCKS, 0),
+                p.getBoolean(KEY_H2_RENTING, true)
+            ),
             error = null
         )
     }
@@ -150,52 +144,50 @@ object HelloCyclingFetcher {
         "https://api-public.odpt.org/api/v4/gbfs/hellocycling/station_information.json"
     private const val STATION_STATUS_URL =
         "https://api-public.odpt.org/api/v4/gbfs/hellocycling/station_status.json"
-    private const val VEHICLE_TYPES_URL =
-        "https://api-public.odpt.org/api/v4/gbfs/hellocycling/vehicle_types.json"
 
     private const val TARGET_NAME = "市営二宮第二団地"
+    const val STATION_ID_HASAMA_1 = "6365"
+    const val STATION_ID_HASAMA_2 = "11484"
 
-    fun fetch(context: Context): CycleStatus {
+    fun fetch(context: Context): UnifiedCycleStatus {
         val nowStr = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
+        val empty = StationSimpleStatus(0, 0, false)
         return try {
             var meta = CyclePrefs.getStationMeta(context)
             if (meta == null) {
                 meta = findStationMetaByName(TARGET_NAME)
                 if (meta != null) CyclePrefs.saveStationMeta(context, meta)
             }
-            if (meta == null) {
-                return CycleStatus(
-                    nowStr, 0, 0, 6, false, 0, "",
-                    "情報なし\n（再試行）"
-                )
-            }
 
-            var rawStatus = findStationStatus(meta.stationId)
-            if (rawStatus == null) {
+            var map = fetchStationsStatus(
+                setOfNotNull(meta?.stationId, STATION_ID_HASAMA_1, STATION_ID_HASAMA_2)
+            )
+
+            if (meta != null && !map.containsKey(meta.stationId)) {
                 CyclePrefs.clearStationMeta(context)
                 meta = findStationMetaByName(TARGET_NAME)
                 if (meta != null) {
                     CyclePrefs.saveStationMeta(context, meta)
-                    rawStatus = findStationStatus(meta.stationId)
+                    map = fetchStationsStatus(
+                        setOf(meta.stationId, STATION_ID_HASAMA_1, STATION_ID_HASAMA_2)
+                    )
                 }
             }
 
-            if (meta == null || rawStatus == null) {
-                return CycleStatus(
-                    nowStr, 0, 0, 6, false, 0, "",
-                    "データなし\n（再試行）"
-                )
+            if (map.isEmpty()) {
+                return UnifiedCycleStatus(nowStr, empty, 6, empty, empty, "データなし\n（タップで再試行）")
             }
 
-            val vehicleSummary = buildVehicleSummary(context, rawStatus.vehicleTypeCounts)
-            CycleStatus(
+            val nStatus = meta?.stationId?.let { map[it] } ?: empty
+            val h1Status = map[STATION_ID_HASAMA_1] ?: empty
+            val h2Status = map[STATION_ID_HASAMA_2] ?: empty
+
+            UnifiedCycleStatus(
                 updatedAt = nowStr,
-                bikesAvailable = rawStatus.bikesAvailable,
-                docksAvailable = rawStatus.docksAvailable,
-                capacity = meta.capacity,
-                isRenting = rawStatus.isRenting,
-                disabledBikes = rawStatus.disabledBikes,
-                vehicleSummary = vehicleSummary,
+                ninomiya = nStatus,
+                ninomiyaCapacity = meta?.capacity ?: 6,
+                hasama1 = h1Status,
+                hasama2 = h2Status,
                 error = null
             )
         } catch (e: Exception) {
@@ -204,10 +196,9 @@ object HelloCyclingFetcher {
                 is UnknownHostException -> "通信エラー"
                 is HttpStatusException -> "HTTP ${e.code}"
                 is SSLException -> "SSLエラー"
-                is IllegalStateException -> "解析エラー"
                 else -> e.javaClass.simpleName
             }
-            CycleStatus(nowStr, 0, 0, 6, false, 0, "", "$reason\n（タップで再試行）")
+            UnifiedCycleStatus(nowStr, empty, 6, empty, empty, "$reason\n（タップで再試行）")
         }
     }
 
@@ -222,7 +213,6 @@ object HelloCyclingFetcher {
             "Mozilla/5.0 (Linux; Android 15; Pixel) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         )
         conn.setRequestProperty("Accept", "application/json, text/plain, */*")
-        conn.setRequestProperty("Accept-Language", "ja,en-US;q=0.9,en;q=0.8")
         conn.setRequestProperty("Accept-Encoding", "gzip")
         return conn
     }
@@ -246,35 +236,51 @@ object HelloCyclingFetcher {
 
     private fun JsonReader.nextIntOrDefault(defaultValue: Int): Int {
         return when (peek()) {
-            JsonToken.NULL -> {
-                nextNull()
-                defaultValue
-            }
-            JsonToken.NUMBER, JsonToken.STRING -> {
-                nextString().toDoubleOrNull()?.toInt() ?: defaultValue
-            }
-            else -> {
-                skipValue()
-                defaultValue
-            }
+            JsonToken.NULL -> { nextNull(); defaultValue }
+            JsonToken.NUMBER, JsonToken.STRING -> nextString().toDoubleOrNull()?.toInt() ?: defaultValue
+            else -> { skipValue(); defaultValue }
         }
     }
 
     private fun JsonReader.nextBooleanOrDefault(defaultValue: Boolean): Boolean {
         return when (peek()) {
-            JsonToken.NULL -> {
-                nextNull()
-                defaultValue
-            }
+            JsonToken.NULL -> { nextNull(); defaultValue }
             JsonToken.BOOLEAN -> nextBoolean()
             JsonToken.NUMBER, JsonToken.STRING -> {
                 val raw = nextString()
                 raw == "1" || raw.equals("true", ignoreCase = true)
             }
-            else -> {
-                skipValue()
-                defaultValue
+            else -> { skipValue(); defaultValue }
+        }
+    }
+
+    private fun readLocalizedOrString(reader: JsonReader): String? {
+        return when (reader.peek()) {
+            JsonToken.NULL -> { reader.nextNull(); null }
+            JsonToken.STRING -> reader.nextString()
+            JsonToken.BEGIN_ARRAY -> {
+                var jaText: String? = null
+                var fallbackText: String? = null
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    var lang: String? = null
+                    var text: String? = null
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "language" -> lang = reader.nextStringOrNull()
+                            "text" -> text = reader.nextStringOrNull()
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                    if (fallbackText == null && !text.isNullOrBlank()) fallbackText = text
+                    if (lang?.startsWith("ja") == true && !text.isNullOrBlank()) jaText = text
+                }
+                reader.endArray()
+                jaText ?: fallbackText
             }
+            else -> { reader.skipValue(); null }
         }
     }
 
@@ -325,7 +331,10 @@ object HelloCyclingFetcher {
         return null
     }
 
-    private fun findStationStatus(targetId: String): RawStationStatus? {
+    private fun fetchStationsStatus(targetIds: Set<String>): Map<String, StationSimpleStatus> {
+        val result = mutableMapOf<String, StationSimpleStatus>()
+        if (targetIds.isEmpty()) return result
+
         val conn = openConnection(STATION_STATUS_URL)
         try {
             JsonReader(InputStreamReader(openDecodedStream(conn), "UTF-8")).use { reader ->
@@ -341,10 +350,7 @@ object HelloCyclingFetcher {
                                     var bikesField: Int? = null
                                     var vehiclesField: Int? = null
                                     var docks = 0
-                                    var disabledBikesField = 0
-                                    var disabledVehiclesField = 0
                                     var renting = true
-                                    val typeCounts = linkedMapOf<String, Int>()
                                     reader.beginObject()
                                     while (reader.hasNext()) {
                                         when (reader.nextName()) {
@@ -352,214 +358,32 @@ object HelloCyclingFetcher {
                                             "num_bikes_available" -> bikesField = reader.nextIntOrDefault(0)
                                             "num_vehicles_available" -> vehiclesField = reader.nextIntOrDefault(0)
                                             "num_docks_available" -> docks = reader.nextIntOrDefault(0)
-                                            "num_bikes_disabled" -> disabledBikesField = reader.nextIntOrDefault(0)
-                                            "num_vehicles_disabled" -> disabledVehiclesField = reader.nextIntOrDefault(0)
                                             "is_renting" -> renting = reader.nextBooleanOrDefault(true)
-                                            "vehicle_types_available" -> {
-                                                when (reader.peek()) {
-                                                    JsonToken.BEGIN_ARRAY -> {
-                                                        reader.beginArray()
-                                                        while (reader.hasNext()) {
-                                                            var typeId: String? = null
-                                                            var count = 0
-                                                            reader.beginObject()
-                                                            while (reader.hasNext()) {
-                                                                when (reader.nextName()) {
-                                                                    "vehicle_type_id" -> typeId = reader.nextStringOrNull()
-                                                                    "count" -> count = reader.nextIntOrDefault(0)
-                                                                    else -> reader.skipValue()
-                                                                }
-                                                            }
-                                                            reader.endObject()
-                                                            if (!typeId.isNullOrEmpty() && count > 0) {
-                                                                typeCounts[typeId] = (typeCounts[typeId] ?: 0) + count
-                                                            }
-                                                        }
-                                                        reader.endArray()
-                                                    }
-                                                    JsonToken.BEGIN_OBJECT -> {
-                                                        reader.beginObject()
-                                                        while (reader.hasNext()) {
-                                                            val typeId = reader.nextName()
-                                                            val count = reader.nextIntOrDefault(0)
-                                                            if (typeId.isNotEmpty() && count > 0) {
-                                                                typeCounts[typeId] = (typeCounts[typeId] ?: 0) + count
-                                                            }
-                                                        }
-                                                        reader.endObject()
-                                                    }
-                                                    else -> reader.skipValue()
-                                                }
-                                            }
                                             else -> reader.skipValue()
                                         }
                                     }
                                     reader.endObject()
-                                    if (id == targetId) {
-                                        val availableCandidates = listOfNotNull(bikesField, vehiclesField)
-                                        val bikes = when {
-                                            availableCandidates.isNotEmpty() -> availableCandidates.max()
-                                            typeCounts.isNotEmpty() -> typeCounts.values.sum()
-                                            else -> 0
-                                        }
-                                        val disabled = maxOf(disabledBikesField, disabledVehiclesField)
-                                        return RawStationStatus(bikes, docks, renting, disabled, typeCounts)
+                                    if (id != null && targetIds.contains(id)) {
+                                        val bikes = listOfNotNull(bikesField, vehiclesField).maxOrNull() ?: 0
+                                        result[id] = StationSimpleStatus(bikes, docks, renting)
+                                        if (result.size >= targetIds.size) break
                                     }
                                 }
-                                reader.endArray()
+                                break
                             } else {
                                 reader.skipValue()
                             }
                         }
-                        reader.endObject()
+                        break
                     } else {
                         reader.skipValue()
                     }
                 }
-                reader.endObject()
             }
-        } finally {
-            conn.disconnect()
-        }
-        return null
-    }
-
-    private fun buildVehicleSummary(
-        context: Context,
-        counts: Map<String, Int>
-    ): String {
-        val active = counts.filterValues { it > 0 }
-        if (active.isEmpty()) return ""
-
-        var typeMap = CyclePrefs.loadVehicleTypes(context)
-        val hasUnknown = active.keys.any { !typeMap.containsKey(it) }
-        if (typeMap.isEmpty() || hasUnknown) {
-            val fetched = fetchVehicleTypes()
-            if (fetched.isNotEmpty()) {
-                typeMap = fetched
-                CyclePrefs.saveVehicleTypes(context, fetched)
-            }
-        }
-
-        return active.entries.joinToString(" / ") { (id, count) ->
-            val label = typeMap[id] ?: "車種$id"
-            "$label ${count}台"
-        }
-    }
-
-    private fun fetchVehicleTypes(): Map<String, String> {
-        val conn = openConnection(VEHICLE_TYPES_URL)
-        val result = mutableMapOf<String, String>()
-        try {
-            JsonReader(InputStreamReader(openDecodedStream(conn), "UTF-8")).use { reader ->
-                reader.beginObject()
-                while (reader.hasNext()) {
-                    if (reader.nextName() == "data") {
-                        reader.beginObject()
-                        while (reader.hasNext()) {
-                            if (reader.nextName() == "vehicle_types") {
-                                reader.beginArray()
-                                while (reader.hasNext()) {
-                                    var id: String? = null
-                                    var name: String? = null
-                                    var formFactor: String? = null
-                                    var propulsion: String? = null
-                                    reader.beginObject()
-                                    while (reader.hasNext()) {
-                                        when (reader.nextName()) {
-                                            "vehicle_type_id" -> id = reader.nextStringOrNull()
-                                            "name" -> name = readLocalizedOrString(reader)
-                                            "form_factor" -> formFactor = reader.nextStringOrNull()
-                                            "propulsion_type" -> propulsion = reader.nextStringOrNull()
-                                            else -> reader.skipValue()
-                                        }
-                                    }
-                                    reader.endObject()
-                                    if (!id.isNullOrEmpty()) {
-                                        result[id] = formatVehicleLabel(name, formFactor, propulsion)
-                                    }
-                                }
-                                reader.endArray()
-                            } else {
-                                reader.skipValue()
-                            }
-                        }
-                        reader.endObject()
-                    } else {
-                        reader.skipValue()
-                    }
-                }
-                reader.endObject()
-            }
-        } catch (_: Exception) {
-            return emptyMap()
         } finally {
             conn.disconnect()
         }
         return result
-    }
-
-    private fun readLocalizedOrString(reader: JsonReader): String? {
-        return when (reader.peek()) {
-            JsonToken.NULL -> {
-                reader.nextNull()
-                null
-            }
-            JsonToken.STRING -> reader.nextString()
-            JsonToken.BEGIN_ARRAY -> {
-                var jaText: String? = null
-                var fallbackText: String? = null
-                reader.beginArray()
-                while (reader.hasNext()) {
-                    var lang: String? = null
-                    var text: String? = null
-                    reader.beginObject()
-                    while (reader.hasNext()) {
-                        when (reader.nextName()) {
-                            "language" -> lang = reader.nextStringOrNull()
-                            "text" -> text = reader.nextStringOrNull()
-                            else -> reader.skipValue()
-                        }
-                    }
-                    reader.endObject()
-                    if (fallbackText == null && !text.isNullOrBlank()) fallbackText = text
-                    if (lang?.startsWith("ja") == true && !text.isNullOrBlank()) jaText = text
-                }
-                reader.endArray()
-                jaText ?: fallbackText
-            }
-            else -> {
-                reader.skipValue()
-                null
-            }
-        }
-    }
-
-    private fun formatVehicleLabel(
-        name: String?,
-        formFactor: String?,
-        propulsion: String?
-    ): String {
-        val cleaned = name?.trim()
-        if (!cleaned.isNullOrEmpty()) {
-            return when {
-                cleaned.equals("electric_assist", ignoreCase = true) -> "電動アシスト"
-                cleaned.equals("bicycle", ignoreCase = true) -> "自転車"
-                cleaned.contains("電動アシスト自転車") -> cleaned.replace("電動アシスト自転車", "電動アシスト")
-                else -> cleaned
-            }
-        }
-        return when (formFactor) {
-            "bicycle" -> when (propulsion) {
-                "electric_assist" -> "電動アシスト"
-                "electric" -> "電動サイクル"
-                else -> "自転車"
-            }
-            "cargo_bicycle" -> "子乗せ/カーゴ"
-            "scooter_standing" -> "電動キックボード"
-            "scooter_seated", "moped" -> "電動スクーター"
-            else -> "自転車"
-        }
     }
 }
 
@@ -573,10 +397,8 @@ class CycleRefreshWorker(
             HelloCyclingFetcher.fetch(applicationContext)
         } catch (e: Throwable) {
             val nowStr = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
-            CycleStatus(
-                nowStr, 0, 0, 6, false, 0, "",
-                "エラー: ${e.javaClass.simpleName}\n（タップで再試行）"
-            )
+            val empty = StationSimpleStatus(0, 0, false)
+            UnifiedCycleStatus(nowStr, empty, 6, empty, empty, "エラー\n（タップで再試行）")
         }
 
         if (result.error == null) {
@@ -630,9 +452,9 @@ class CycleWidgetReceiver : AppWidgetProvider() {
 
     companion object {
         const val ACTION_REFRESH = "com.local.cyclewidget.ACTION_REFRESH"
-        private const val WORK_NAME = "cycle_widget_manual_refresh"
+        private const val WORK_NAME = "cycle_widget_unified_refresh"
 
-        fun renderResultToAll(context: Context, data: CycleStatus) {
+        fun renderResultToAll(context: Context, data: UnifiedCycleStatus) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(
                 ComponentName(context, CycleWidgetReceiver::class.java)
@@ -642,50 +464,85 @@ class CycleWidgetReceiver : AppWidgetProvider() {
             }
         }
 
+        private fun applyDockBadge(context: Context, views: RemoteViews, viewId: Int, docksCount: Int) {
+            val (bgDrawable, textRes) = when {
+                docksCount <= 0 -> R.drawable.bg_dock_full to R.color.widget_dock_full_text
+                docksCount <= 2 -> R.drawable.bg_dock_warn to R.color.widget_dock_warn_text
+                else -> R.drawable.bg_dock_ok to R.color.widget_dock_text
+            }
+            views.setInt(viewId, "setBackgroundResource", bgDrawable)
+            views.setTextColor(viewId, context.getColor(textRes))
+            views.setTextViewText(viewId, "返却枠 $docksCount")
+        }
+
         private fun buildBaseViews(context: Context): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_cycle)
 
             val refreshIntent = Intent(context, CycleWidgetReceiver::class.java).apply {
                 action = ACTION_REFRESH
             }
-            val refreshPendingIntent = PendingIntent.getBroadcast(
-                context,
-                200,
-                refreshIntent,
+            val refreshPending = PendingIntent.getBroadcast(
+                context, 200, refreshIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.btn_refresh, refreshPendingIntent)
-            views.setOnClickPendingIntent(R.id.txt_status, refreshPendingIntent)
+            views.setOnClickPendingIntent(R.id.btn_refresh, refreshPending)
+            views.setOnClickPendingIntent(R.id.txt_status, refreshPending)
 
-            val openIntent = Intent(context, OpenHelloCyclingActivity::class.java).apply {
+            // 1行目：二宮第二団地
+            val openNinomiya = Intent(context, OpenHelloCyclingActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
-            val openPendingIntent = PendingIntent.getActivity(
-                context,
-                201,
-                openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            views.setOnClickPendingIntent(
+                R.id.card_ninomiya,
+                PendingIntent.getActivity(
+                    context, 201, openNinomiya,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
             )
-            views.setOnClickPendingIntent(R.id.txt_station, openPendingIntent)
-            views.setOnClickPendingIntent(R.id.card_main, openPendingIntent)
+
+            // 2行目：飯山満駅
+            val openHasama1 = Intent(context, OpenHelloCyclingActivity::class.java).apply {
+                putExtra(OpenHelloCyclingActivity.EXTRA_STATION_ID, HelloCyclingFetcher.STATION_ID_HASAMA_1)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            views.setOnClickPendingIntent(
+                R.id.card_hasama1,
+                PendingIntent.getActivity(
+                    context, 202, openHasama1,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+
+            // 3行目：飯山満駅北側
+            val openHasama2 = Intent(context, OpenHelloCyclingActivity::class.java).apply {
+                putExtra(OpenHelloCyclingActivity.EXTRA_STATION_ID, HelloCyclingFetcher.STATION_ID_HASAMA_2)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            views.setOnClickPendingIntent(
+                R.id.card_hasama2,
+                PendingIntent.getActivity(
+                    context, 203, openHasama2,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
 
             return views
         }
 
         private fun buildInitialViews(context: Context): RemoteViews {
             val views = buildBaseViews(context)
-            views.setTextViewText(R.id.txt_updated, "--:--")
-            views.setTextViewText(R.id.btn_refresh, "↻")
+            views.setTextViewText(R.id.txt_updated, "--:-- 更新")
+            views.setTextViewText(R.id.btn_refresh, "↻ 更新")
             views.setViewVisibility(R.id.txt_status, View.VISIBLE)
             views.setViewVisibility(R.id.cycle_container, View.GONE)
-            views.setTextViewText(R.id.txt_status, "↻ を押して取得")
+            views.setTextViewText(R.id.txt_status, "↻ 更新 を押して取得")
             return views
         }
 
-        private fun buildResultViews(context: Context, data: CycleStatus): RemoteViews {
+        private fun buildResultViews(context: Context, data: UnifiedCycleStatus): RemoteViews {
             val views = buildBaseViews(context)
-            views.setTextViewText(R.id.txt_updated, data.updatedAt)
-            views.setTextViewText(R.id.btn_refresh, "↻")
+            views.setTextViewText(R.id.txt_updated, "${data.updatedAt} 更新")
+            views.setTextViewText(R.id.btn_refresh, "↻ 更新")
 
             if (data.error != null) {
                 views.setViewVisibility(R.id.txt_status, View.VISIBLE)
@@ -697,25 +554,26 @@ class CycleWidgetReceiver : AppWidgetProvider() {
             views.setViewVisibility(R.id.txt_status, View.GONE)
             views.setViewVisibility(R.id.cycle_container, View.VISIBLE)
 
-            if (!data.isRenting) {
-                views.setTextViewText(R.id.txt_bikes_label, "ステータス")
-                views.setTextViewText(R.id.txt_bikes_count, "停止中")
-                views.setViewVisibility(R.id.txt_bikes_capacity, View.GONE)
+            // 二宮第二団地
+            if (data.ninomiya.isRenting) {
+                views.setTextViewText(R.id.txt_ninomiya_bikes, "${data.ninomiya.bikesAvailable}台")
+                views.setViewVisibility(R.id.txt_ninomiya_cap, View.VISIBLE)
+                views.setTextViewText(R.id.txt_ninomiya_cap, "/ ${data.ninomiyaCapacity}")
             } else {
-                views.setTextViewText(R.id.txt_bikes_label, "貸出可能")
-                views.setTextViewText(R.id.txt_bikes_count, "${data.bikesAvailable}台")
-                views.setViewVisibility(R.id.txt_bikes_capacity, View.VISIBLE)
-                views.setTextViewText(R.id.txt_bikes_capacity, "/ ${data.capacity}")
+                views.setTextViewText(R.id.txt_ninomiya_bikes, "停止中")
+                views.setViewVisibility(R.id.txt_ninomiya_cap, View.GONE)
             }
+            applyDockBadge(context, views, R.id.txt_ninomiya_docks, data.ninomiya.docksAvailable)
 
-            val (dockBgDrawable, dockTextRes) = when {
-                data.docksAvailable <= 0 -> R.drawable.bg_dock_full to R.color.widget_dock_full_text
-                data.docksAvailable <= 2 -> R.drawable.bg_dock_warn to R.color.widget_dock_warn_text
-                else -> R.drawable.bg_dock_ok to R.color.widget_dock_text
-            }
-            views.setInt(R.id.txt_docks_num, "setBackgroundResource", dockBgDrawable)
-            views.setTextColor(R.id.txt_docks_num, context.getColor(dockTextRes))
-            views.setTextViewText(R.id.txt_docks_num, "返却枠 ${data.docksAvailable}")
+            // 飯山満駅
+            val h1Text = if (data.hasama1.isRenting) "${data.hasama1.bikesAvailable}台" else "停止中"
+            views.setTextViewText(R.id.txt_hasama1_bikes, h1Text)
+            applyDockBadge(context, views, R.id.txt_hasama1_docks, data.hasama1.docksAvailable)
+
+            // 飯山満駅北側
+            val h2Text = if (data.hasama2.isRenting) "${data.hasama2.bikesAvailable}台" else "停止中"
+            views.setTextViewText(R.id.txt_hasama2_bikes, h2Text)
+            applyDockBadge(context, views, R.id.txt_hasama2_docks, data.hasama2.docksAvailable)
 
             return views
         }
@@ -728,11 +586,7 @@ class CycleWidgetReceiver : AppWidgetProvider() {
     ) {
         val cached = CyclePrefs.loadLastStatus(context)
         for (id in appWidgetIds) {
-            val views = if (cached != null) {
-                buildResultViews(context, cached)
-            } else {
-                buildInitialViews(context)
-            }
+            val views = if (cached != null) buildResultViews(context, cached) else buildInitialViews(context)
             appWidgetManager.updateAppWidget(id, views)
         }
     }
@@ -757,7 +611,7 @@ class CycleWidgetReceiver : AppWidgetProvider() {
 
             for (id in ids) {
                 val loadingViews = buildBaseViews(context)
-                loadingViews.setTextViewText(R.id.txt_updated, "...")
+                loadingViews.setTextViewText(R.id.txt_updated, "取得中…")
                 loadingViews.setTextViewText(R.id.btn_refresh, "…")
                 manager.updateAppWidget(id, loadingViews)
             }
