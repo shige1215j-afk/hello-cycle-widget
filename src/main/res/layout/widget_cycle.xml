@@ -110,20 +110,11 @@
                 android:id="@+id/txt_ninomiya_bikes"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:paddingRight="10dp"
                 android:text="-台"
                 android:textColor="@color/m3_text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/txt_ninomiya_cap"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingLeft="2dp"
-                android:paddingRight="10dp"
-                android:text="/ 6"
-                android:textColor="@color/m3_text_secondary"
-                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/txt_ninomiya_docks"
