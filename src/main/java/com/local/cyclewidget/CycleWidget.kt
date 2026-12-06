@@ -555,14 +555,8 @@ class CycleWidgetReceiver : AppWidgetProvider() {
             views.setViewVisibility(R.id.cycle_container, View.VISIBLE)
 
             // 二宮第二団地
-            if (data.ninomiya.isRenting) {
-                views.setTextViewText(R.id.txt_ninomiya_bikes, "${data.ninomiya.bikesAvailable}台")
-                views.setViewVisibility(R.id.txt_ninomiya_cap, View.VISIBLE)
-                views.setTextViewText(R.id.txt_ninomiya_cap, "/ ${data.ninomiyaCapacity}")
-            } else {
-                views.setTextViewText(R.id.txt_ninomiya_bikes, "停止中")
-                views.setViewVisibility(R.id.txt_ninomiya_cap, View.GONE)
-            }
+            val nText = if (data.ninomiya.isRenting) "${data.ninomiya.bikesAvailable}台" else "停止中"
+            views.setTextViewText(R.id.txt_ninomiya_bikes, nText)
             applyDockBadge(context, views, R.id.txt_ninomiya_docks, data.ninomiya.docksAvailable)
 
             // 飯山満駅
